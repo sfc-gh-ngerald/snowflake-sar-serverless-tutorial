@@ -21,6 +21,72 @@ Serverless compute starts your app when someone opens it and suspends it after a
 
 ---
 
+## Why serverless
+
+Many internal apps sit idle most of the day: a dashboard someone checks each morning, an approval tool used a few times a week, a report opened at month end. With serverless compute, an App Runtime app **runs only while people use it**. You don't size, start, or stop any infrastructure yourself.
+
+What you get:
+
+- **No idle cost.** Snowflake starts the app when a request arrives and suspends it after an idle period, so you don't pay to keep it running between uses.
+- **Nothing to provision.** You don't create compute pools, build container images, or write Dockerfiles. You set one line in `app.yml` and deploy.
+- **A stable URL you choose.** Set `url_prefix` and the app lives at `https://<url_prefix>-apps.<org>-<account>.<region>.<cloud>.snowflake.app`. The address stays the same across redeploys and suspend/resume cycles.
+- **Per-app cost.** Each serverless app reports its own [credit usage](https://docs.snowflake.com/en/developer-guide/snowflake-app-runtime/cost), so you can see what each app costs.
+- **Built-in sign-in and governance.** Users sign in with their Snowflake credentials, and the app queries data inside Snowflake with no passwords or keys to store.
+- **Scale when you need it.** Each instance has 2 vCPU and 4 GiB of memory. Raise `max_instances` to scale out under load, or set `min_instances` to `1` to keep the app warm. See [Scale a serverless app](https://docs.snowflake.com/en/developer-guide/snowflake-app-runtime/scale-and-suspend).
+
+### Serverless or managed compute?
+
+App Runtime also offers **managed compute**, which is always on and generally available. You choose the compute when you create the app, and you can't change it later.
+
+| | Serverless (this tutorial) | Managed compute |
+| --- | --- | --- |
+| Status | Public Preview, opt in with `compute_resource: SERVERLESS` | Generally available, the default |
+| Start and suspend | Starts on the first request and suspends when idle (unless `min_instances` ≥ 1) | Always on until you suspend it |
+| Requests while suspended | The request waits while the app resumes, then gets its response | Requests fail until the app finishes resuming |
+| Cost attribution | Credits reported per app | Credits reported for the account's compute |
+| Observability | Event-table logs | Event-table logs, metrics, and lifecycle events |
+
+Choose serverless for apps with intermittent traffic. Choose managed compute when the app must always be running or you need metrics and lifecycle events.
+
+---
+
+## How it works
+
+![Animated example of a serverless app that starts on a request, serves it, waits through an idle timer, and scales to zero](https://docs.snowflake.com/static/images/screens/snowflake-app-runtime-serverless-idle-cycle.gif)
+
+*Animation: Snowflake documentation.*
+
+**The lifecycle of a serverless app**
+
+1. **A request arrives.** If the app is suspended, Snowflake starts it. The request waits and then gets its response once the app is up.
+2. **The app serves requests** while people use it.
+3. **The app goes idle.** When no requests arrive for the idle period (3600 seconds, or 1 hour, by default), Snowflake suspends it and you stop paying for compute.
+4. **The next request resumes it**, and the cycle repeats.
+
+Only the running container suspends and resumes. The Application Service, its deployed package, its configuration, and its URL persist.
+
+**What happens on each request**
+
+```text
+ Browser ──HTTPS──▶ Snowflake (TLS + sign-in) ──▶ Your app (Next.js) ──SQL──▶ Snowflake table
+                    *.snowflake.app                serverless instance       SAR_TUTORIAL_DB.SALES
+```
+
+1. A user opens the app's `snowflake.app` URL.
+2. Snowflake terminates TLS and **authenticates the user** before forwarding the request. Your app never handles passwords.
+3. Your app runs a SQL query using credentials Snowflake gives it at runtime. This tutorial uses **owner's rights**: queries run as the role that deployed the app, so every viewer sees the same data. Apps that need per-user data can use [caller's rights](https://docs.snowflake.com/en/developer-guide/snowflake-app-runtime/query-snowflake) instead.
+4. The app renders the result and returns the page.
+
+**What happens when you deploy**
+
+When you run `snow app deploy` (or select **Deploy** in Workspaces), Snowflake uploads your source code, runs the `install` and `build` commands from `app.yml` **remotely**, stores the result as a new immutable version, and starts it. Before sending traffic to the new version, Snowflake checks your app's `health_check` route (`/status`). Your laptop never builds a container.
+
+**Design for a fresh start**
+
+Because a serverless app can suspend at any time, in-memory caches and files written to local disk don't survive a restart. Keep anything that must persist in Snowflake tables, and let the app rebuild disposable caches when they're missing. The Sales Pulse app queries Snowflake on every request, so it has no state to lose. See [Design for ephemeral compute](https://docs.snowflake.com/en/developer-guide/snowflake-app-runtime/serverless#label-snowflake-app-runtime-serverless-state-caching).
+
+---
+
 ## Prerequisites
 
 - A **paid** Snowflake account in an AWS, Azure, or Google Cloud commercial region. Trial accounts and government regions aren't supported. See [Limitations](https://docs.snowflake.com/en/developer-guide/snowflake-app-runtime/limitations).

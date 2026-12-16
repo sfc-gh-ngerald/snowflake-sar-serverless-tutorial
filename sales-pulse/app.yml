@@ -1,0 +1,40 @@
+version: 2
+
+name: SALES_PULSE
+database: SAR_TUTORIAL_DB
+schema: SALES
+query_warehouse: COMPUTE_WH
+
+# Run on serverless compute: starts on the first request, suspends when idle.
+compute_resource: SERVERLESS
+url_prefix: sales-pulse
+
+label: "Sales Pulse"
+description: "Revenue by region, served from a serverless Snowflake App Runtime app."
+icon: "public/icon.svg"
+
+runtime: node
+
+install:
+  commands:
+    - ["npm", "ci", "--include=dev"]
+
+build:
+  commands:
+    - ["npm", "run", "build"]
+    - ["cp", "-r", ".next/static", ".next/standalone/.next/static"]
+    - ["cp", "-r", "public", ".next/standalone/public"]
+    - ["rm", "-rf", "node_modules", ".next/node_modules", ".next/cache"]
+
+run:
+  command: ["node", ".next/standalone/server.js"]
+
+# Serverless checks this path to decide whether a new version is ready.
+health_check: /status
+
+ignore:
+  - node_modules
+  - .env*
+  - .next
+  - .git
+  - snowflake.log
